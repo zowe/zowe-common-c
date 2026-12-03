@@ -31,7 +31,7 @@ typedef struct ICSFDigest_tag{
 
 #define ICSF_DIGEST_MD5  1
 #define ICSF_DIGEST_SHA1 2
-/* SHA-2 Family algoithms */
+/* SHA-2 Family algorithms */
 #define ICSF_DIGEST_SHA224 3
 #define ICSF_DIGEST_SHA256 4
 #define ICSF_DIGEST_SHA384 5
