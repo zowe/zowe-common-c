@@ -1820,6 +1820,11 @@ static int simpleMain(int argc, char **argv){
     } else if ((optionValue = getStringOption(argc,argv,&argx,"-m")) != NULL){
       parmlibMemberName = optionValue;
     } else if ((optionValue = getStringOption(argc,argv,&argx,"-p")) != NULL){
+      if (configPath != NULL){
+        fprintf(traceOut, "Cannot specify multiple -p options. Separate multiple paths with ':'.\n");
+        showHelp(traceOut);
+        return ZCFG_BAD_ARGS;
+      }
       configPath = optionValue;
     } else if (getSwitch(argc, argv, &argx, "-c")) {
       jqCompact = true;
