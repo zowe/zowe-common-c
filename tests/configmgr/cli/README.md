@@ -38,6 +38,7 @@ sh test_script_exit_status.sh
 sh test_oom_no_crash.sh
 sh test_write_yaml_width.sh
 sh test_write_yaml_width_fuzz.sh
+sh test_write_yaml_normal.sh
 ```
 
 Exit code is 0 if every assertion in every suite passed, non-zero otherwise.
@@ -59,6 +60,7 @@ Exit code is 0 if every assertion in every suite passed, non-zero otherwise.
 | `test_oom_no_crash.sh` | `configmgr` startup path under memory pressure, via a descending `ulimit -v` sweep (Linux only) | no run dies by signal across the sweep -- pins the fix for the short-lived-heap and logging-context constructors returning NULL cleanly instead of writing through it (zowe/zowe-common-c#685, zowe/zowe-common-c#686) |
 | `test_write_yaml_width.sh` | JS API: `writeYAMLWithWidth(name, maxLineLength)` against long values, long keys, and the YAML shapes raised in review | no output line exceeds the width and the folded text reads back to an identical config; a key wider than the width moves to an explicit `? key` line and folds there; nesting too deep to leave room for a continuation is an **error, not a truncation**; a `${{ ... }}` template is evaluated before the writer sees it, so **an over-long output line cannot be predicted from the input file** (24 bytes of source, 180 bytes of value); comments are **not** emitted by this writer and non-empty flow arrays come back in block style, so neither shape can produce a long line here (zowe/zowe-common-c#550) |
 | `test_write_yaml_width_fuzz.sh` | same API, randomized: nested mappings and sequences, numbers, booleans, nulls, keys up to 250 characters with YAML punctuation, random values, random widths | every generated config folds within the width and round-trips to an identical config; a refusal passes only when a line is nested too deep to fold -- never truncated |
+| `test_write_yaml_normal.sh` | same API, ordinary configurations: zowe-install-packaging's `example-zowe.yaml` and a file of everyday shapes | when every line already fits, `writeYAMLWithWidth` output is **byte-identical** to `writeYAML` and reads back identical |
 
 ## Known-broken behaviors pinned (intentionally)
 
@@ -134,6 +136,9 @@ All in `fixtures/`. Each yaml is small enough to read at a glance:
 - `long_keys.yaml` -- keys wider than the test's width: plain, quoted, containing a quote, with a long value, a nested mapping or a sequence as the value, inside a sequence item, and over 128 characters (where libyaml writes `? key` itself, including a compact `: key: value` under it).
 - `write_yaml_shapes.yaml` -- the shapes raised in review of #550: a template whose evaluated value is far longer than its source text, leading/indented/trailing comments, and a flow-style array.
 - `write_yaml_width_fuzz.js` -- driver for `test_write_yaml_width_fuzz.sh`; generates random documents and widths.
+- `write_yaml_normal.js` -- driver for `test_write_yaml_normal.sh`; compares `writeYAMLWithWidth` with `writeYAML` and re-reads.
+- `example_zowe.yaml` -- a copy of zowe-install-packaging's `example-zowe.yaml`, the configuration users start from.
+- `write_yaml_normal.yaml` -- everyday shapes: nested mappings, lists of scalars and of mappings, nested lists, empty values, numbers, booleans, null, strings that need quotes, keys with dots, spaces, `:` and `#`, a template.
 
 ## Coverage gaps (not pinned by this suite)
 
