@@ -4,17 +4,18 @@
 //
 //   scriptArgs[3] = schema, [4] = long_values.yaml, [5] = width,
 //   scriptArgs[6] = scratch path for the folded output,
-//   scriptArgs[7] = long_key_unfoldable.yaml,
+//   scriptArgs[7] = long_keys.yaml,
 //   scriptArgs[8] = write_yaml_shapes.yaml, [9] = second scratch path
 import { ConfigManager } from "Configuration";
 import * as std from "std";
+import * as os from "os";
 import * as xplatform from "xplatform";
 
 const schema = scriptArgs[3];
 const yaml = scriptArgs[4];
 const width = Number.parseInt(scriptArgs[5], 10);
 const outPath = scriptArgs[6];
-const unfoldable = scriptArgs[7];
+const longKeys = scriptArgs[7];
 const shapes = scriptArgs[8];
 const shapesOut = scriptArgs[9];
 
@@ -55,10 +56,32 @@ check("folded output loads", rc2 === 0);
 check("folded output reads back identical",
       JSON.stringify(mgr2.getConfigData("folded")) === JSON.stringify(mgr.getConfigData("cfg")));
 
-let [mgr3, rc3] = load("unfoldable", unfoldable);
-check("unfoldable fixture loads", rc3 === 0);
-let [status3, text3] = mgr3.writeYAMLWithWidth("unfoldable", width);
-check("a key wider than the width is an error, not a truncation", status3 !== 0 && text3 === null);
+/* A key wider than the record moves to an explicit "? key" line and folds
+   there, because an implicit key must stay on one line. */
+let [mgr3, rc3] = load("longKeys", longKeys);
+check("long keys fixture loads", rc3 === 0);
+let [status3, text3] = mgr3.writeYAMLWithWidth("longKeys", width);
+check("long keys fold within the width", status3 === 0 && longestLine(text3) <= width);
+check("long keys use explicit key lines", text3.includes("? \""));
+const longKeysOut = outPath + "-keys.yaml";
+xplatform.storeFileUTF8(longKeysOut, xplatform.AUTO_DETECT, text3);
+let [mgr3b, rc3b] = load("longKeysBack", longKeysOut);
+check("folded long keys read back identical", rc3b === 0 &&
+      JSON.stringify(mgr3b.getConfigData("longKeysBack")) === JSON.stringify(mgr3.getConfigData("longKeys")));
+os.remove(longKeysOut);
+
+/* Nested so deep that a continuation line has no room: an error, not a
+   truncation. */
+const deepIn = outPath + "-deep.yaml";
+let deep = "";
+for (let i = 0; i < 28; i++) deep += "  ".repeat(i) + "k" + i + ":\n";
+deep += "  ".repeat(28) + "v: \"" + "x".repeat(20) + "\"\n";
+xplatform.storeFileUTF8(deepIn, xplatform.AUTO_DETECT, deep);
+let [mgr6, rc6] = load("deep", deepIn);
+check("deep fixture loads", rc6 === 0);
+let [status6, text6] = mgr6.writeYAMLWithWidth("deep", width);
+check("no room to fold is an error, not a truncation", status6 !== 0 && text6 === null);
+os.remove(deepIn);
 
 /* ---- shapes raised in review: templates, comments, flow arrays ---- */
 let [mgr4, rc4] = load("shapes", shapes);

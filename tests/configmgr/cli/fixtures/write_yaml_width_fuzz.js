@@ -1,8 +1,9 @@
 // write_yaml_width_fuzz.js -- randomized round trip for writeYAMLWithWidth()
-// (zowe/zowe-common-c#550). Random values full of quotes, backslashes,
-// spaces, tabs and YAML punctuation are written as YAML, loaded, folded at a
-// random width, loaded again, and compared. Deterministic seed, so a failure
-// reproduces with the same iteration number.
+// (zowe/zowe-common-c#550). Random documents -- nested mappings and
+// sequences, numbers, booleans, nulls, keys up to 250 characters, values full
+// of quotes, backslashes, spaces, tabs and YAML punctuation -- are loaded,
+// folded at a random width, loaded again, and compared. Deterministic seed,
+// so a failure reproduces with the same iteration number.
 //
 //   scriptArgs[3] = schema, [4] = iterations, [5] = scratch directory
 import { ConfigManager } from "Configuration";
@@ -28,11 +29,39 @@ function randomValue() {
   }
   return s;
 }
+const keyAlphabet = "abcdefghijklmnopqrstuvwxyz_ABC0123456789  ::##--''\"\"\\\\??!!&*[]{}%@`,.|>\t";
+/* configmgr drops keys over 256 characters on read, so stay under that */
 function randomKey(i) {
   let k = "k" + i + "_";
-  let len = rnd(3) === 0 ? rnd(60) : rnd(10);
-  for (let j = 0; j < len; j++) k += "abcdefghijklmnopqrstuvwxyz_"[rnd(27)];
+  const r = rnd(4);
+  const len = r === 0 ? 60 + rnd(190) : (r === 1 ? rnd(60) : rnd(10));
+  const chars = rnd(2) === 0 ? keyAlphabet : "abcdefghijklmnopqrstuvwxyz_";
+  for (let j = 0; j < len; j++) k += chars[rnd(chars.length)];
   return k;
+}
+function randomMap(depth, min) {
+  const o = {};
+  const n = min + rnd(4);
+  for (let i = 0; i < n; i++) o[randomKey(i)] = randomNode(depth + 1);
+  return o;
+}
+function randomNode(depth) {
+  switch (rnd(depth >= 3 ? 6 : 9)) {
+  case 0: case 1: case 2: return randomValue();
+  case 3: return rnd(100000);
+  case 4: return rnd(2) === 0;
+  case 5: return null;
+  case 6: return randomMap(depth, 0);
+  case 7: { const a = []; for (let n = rnd(4); n > 0; n--) a.push(randomNode(depth + 1)); return a; }
+  default: { const a = []; for (let n = 1 + rnd(3); n > 0; n--) a.push(randomMap(depth, 1)); return a; }
+  }
+}
+/* Column of the node on an output line, past indentation and "- ", "? ", ": " */
+function nodeColumn(line) {
+  let i = 0;
+  while (i < line.length && line[i] === " ") i++;
+  while (i + 1 < line.length && line[i + 1] === " " && "-?:".includes(line[i])) i += 2;
+  return i;
 }
 function load(name, file) {
   let mgr = new ConfigManager();
@@ -49,24 +78,10 @@ function longestLine(text) {
 let failures = 0;
 let folded = 0;
 let refused = 0;
+let explicitKeys = 0;
 for (let it = 0; it < iterations; it++) {
-  const obj = {};
-  const count = 1 + rnd(6);
-  for (let i = 0; i < count; i++) obj[randomKey(i)] = randomValue();
-  const list = [];
-  for (let i = 0; i < rnd(3); i++) list.push(randomValue());
-  obj.list = list;
-  obj.number = rnd(100000);
-
-  let yaml = "zowe:\n";
-  for (const k of Object.keys(obj)) {
-    if (k === "list") {
-      yaml += "  list:\n";
-      for (const v of list) yaml += "    - " + JSON.stringify(v) + "\n";
-    } else {
-      yaml += "  " + JSON.stringify(k) + ": " + JSON.stringify(obj[k]) + "\n";
-    }
-  }
+  /* JSON is YAML, and libyaml reads it as such */
+  const yaml = JSON.stringify({ zowe: randomMap(0, 1) }, null, 2) + "\n";
   const src = scratch + "/fuzz-src-" + it + ".yaml";
   const out = scratch + "/fuzz-out-" + it + ".yaml";
   xplatform.storeFileUTF8(src, xplatform.AUTO_DETECT, yaml);
@@ -76,10 +91,11 @@ for (let it = 0; it < iterations; it++) {
   const width = 24 + rnd(80);
   let [status, text] = mgr.writeYAMLWithWidth("src", width);
   if (status !== 0) {
-    /* legal only when a key alone does not fit */
-    let widest = 0;
-    for (const k of Object.keys(obj)) widest = Math.max(widest, k.length + 6);
-    if (widest <= width) { console.log("FAIL: iteration " + it + ": refused width " + width + " although every key fits"); failures++; }
+    /* legal only when a line is nested too deep for a "? key" line plus a
+       continuation to fit */
+    const [, wide] = mgr.writeYAMLWithWidth("src", 100000);
+    const noRoom = wide.split("\n").some(l => l.length > width && nodeColumn(l) + 8 > width);
+    if (!noRoom) { console.log("FAIL: iteration " + it + ": refused width " + width + " although every line has room to fold"); failures++; }
     else refused++;
     os.remove(src);
     continue;
@@ -90,10 +106,14 @@ for (let it = 0; it < iterations; it++) {
   if (rc2 !== 0) { console.log("FAIL: iteration " + it + ": folded text did not load (width " + width + ")"); failures++; }
   else if (JSON.stringify(mgr2.getConfigData("out")) !== JSON.stringify(mgr.getConfigData("src"))) {
     console.log("FAIL: iteration " + it + ": data changed after folding at width " + width); failures++;
-  } else folded++;
+  } else {
+    folded++;
+    if (text.includes("? \"")) explicitKeys++;
+  }
   os.remove(src); os.remove(out);
 }
 
-console.log("iterations=" + iterations + " folded=" + folded + " refused=" + refused + " failures=" + failures);
+console.log("iterations=" + iterations + " folded=" + folded + " (with explicit keys " + explicitKeys + ")" +
+            " refused=" + refused + " failures=" + failures);
 console.log(failures === 0 ? "write_yaml_width_fuzz: all iterations passed" : "write_yaml_width_fuzz: FAILED");
 std.exit(failures === 0 ? 0 : 1);

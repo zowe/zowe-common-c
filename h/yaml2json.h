@@ -14,7 +14,8 @@ Json *yaml2JSON(yaml_document_t *document, ShortLivedHeap *slh);
 
 int json2Yaml2Buffer(Json *json, char **buffer, int *bufferLen);
 /* Same, but no output line exceeds maxWidth bytes (0 = no limit): long
-   double-quoted values are folded with escaped line breaks. Returns
+   double-quoted values are folded with escaped line breaks, and a key that
+   does not fit moves to an explicit "? key" line. Returns
    YAML_LINE_TOO_LONG when a line cannot be folded within the width. */
 int json2Yaml2BufferWithWidth(Json *json, char **buffer, int *bufferLen, int maxWidth);
 int json2Yaml2File(Json *json, FILE *out);
