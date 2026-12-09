@@ -1,0 +1,71 @@
+# Ordinary configuration shapes, every line well inside a parmlib record.
+# writeYAMLWithWidth must leave the output of such a file exactly as
+# writeYAML writes it.
+zowe:
+  setup:
+    dataset:
+      prefix: IBMUSER.ZWEV3
+      parmlib: IBMUSER.ZWEV3.CUST.PARMLIB
+  runtimeDirectory: /usr/lpp/zowe
+  logDirectory: /global/zowe/logs
+  job:
+    name: ZWE1SV
+    prefix: ZWE1
+  externalDomains:
+    - zos.example.com
+    - "10.1.2.3"
+  externalPort: 7554
+  verifyCertificates: STRICT
+  useConfigmgr: true
+  binDirectory: "${{ zowe.runtimeDirectory }}/bin"
+java:
+  home: /usr/lpp/java/J17.0_64
+node:
+  home: ""
+components:
+  zss:
+    enabled: true
+    port: 7557
+    crossMemoryServerName: ZWESIS_STD
+    agent:
+      jwt:
+        fallback: true
+  app-server:
+    enabled: false
+    instances: []
+  gateway:
+    enabled: true
+    extra: {}
+haInstances:
+  lpar1:
+    hostname: lpar1.example.com
+    sysname: LPR1
+shapes:
+  nothing: null
+  zero: 0
+  negative: -5
+  falseValue: false
+  leadingZero: "0123"
+  boolAsString: "true"
+  yesAsString: "yes"
+  star: "*"
+  colonInside: "a: b"
+  hashInside: "a #b"
+  quoteInside: "it's \"quoted\""
+  backslash: "C:\\path"
+  tab: "a\tb"
+  dotted.key.name: 1
+  "key with spaces": 2
+  "key: with colon": 3
+  "#hashKey": 4
+  "-dashKey": 5
+  listOfMaps:
+    - id: one
+      enabled: true
+    - id: two
+      enabled: false
+  nestedLists:
+    - - a
+      - b
+    - - c
+  emptyString: ""

@@ -1,0 +1,24 @@
+# Keys too long for the record. An implicit key must stay on one line, so the
+# writer moves such a key to an explicit "? key" line and folds it there.
+zowe:
+  environments:
+    ? "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\
+      aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    : true
+  aVeryLongPropertyNameThatDoesNotFitOnALineOfTheRecordAtAll: 1
+  aLongKeyWhoseValueIsAlsoLongSoThatBothNeedFolding: "/u/users/robot/pullRequests/pr4459/longPathToZoweRuntimeDirectory"
+  "a long key that needs quotes: it has a colon and a # in it": 2
+  aLongKeyWith"AQuoteInsideItSoTheWriterEmitsItDoubleQuoted: false
+  aLongKeyWhoseValueIsANestedMappingRatherThanAScalarOfAnyKind:
+    child: 1
+    other: "x"
+  aLongKeyWhoseValueIsASequenceRatherThanAScalarOfAnyKindAtAll:
+    - x
+    - y
+  items:
+    - aLongKeyInsideASequenceItemThatIsAMappingWithTwoKeysInIt: 1
+      other: 2
+  LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL: true
+  MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM:
+    anInnerKeyThatIsAlsoTooLongForTheRecordWhenWrittenCompact: "v"
+    second: 2
