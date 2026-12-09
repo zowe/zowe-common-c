@@ -31,10 +31,15 @@ function randomValue() {
 }
 const keyAlphabet = "abcdefghijklmnopqrstuvwxyz_ABC0123456789  ::##--''\"\"\\\\??!!&*[]{}%@`,.|>\t";
 /* configmgr drops keys over 256 characters on read, so stay under that */
+function randomKeyLength() {
+  const r = rnd(4);
+  if (r === 0) return 60 + rnd(190);
+  if (r === 1) return rnd(60);
+  return rnd(10);
+}
 function randomKey(i) {
   let k = "k" + i + "_";
-  const r = rnd(4);
-  const len = r === 0 ? 60 + rnd(190) : (r === 1 ? rnd(60) : rnd(10));
+  const len = randomKeyLength();
   const chars = rnd(2) === 0 ? keyAlphabet : "abcdefghijklmnopqrstuvwxyz_";
   for (let j = 0; j < len; j++) k += chars[rnd(chars.length)];
   return k;
@@ -45,6 +50,13 @@ function randomMap(depth, min) {
   for (let i = 0; i < n; i++) o[randomKey(i)] = randomNode(depth + 1);
   return o;
 }
+function randomList(count, make) {
+  const a = [];
+  for (let n = count; n > 0; n--) {
+    a.push(make());
+  }
+  return a;
+}
 function randomNode(depth) {
   switch (rnd(depth >= 3 ? 6 : 9)) {
   case 0: case 1: case 2: return randomValue();
@@ -52,8 +64,8 @@ function randomNode(depth) {
   case 4: return rnd(2) === 0;
   case 5: return null;
   case 6: return randomMap(depth, 0);
-  case 7: { const a = []; for (let n = rnd(4); n > 0; n--) a.push(randomNode(depth + 1)); return a; }
-  default: { const a = []; for (let n = 1 + rnd(3); n > 0; n--) a.push(randomMap(depth, 1)); return a; }
+  case 7: return randomList(rnd(4), () => randomNode(depth + 1));
+  default: return randomList(1 + rnd(3), () => randomMap(depth, 1));
   }
 }
 /* Column of the node on an output line, past indentation and "- ", "? ", ": " */

@@ -13,7 +13,8 @@ FX=$(pwd)/fixtures
 OUT=${TMPDIR:-/tmp}/cmgr-folded-$$.yaml
 SHAPES_OUT=${TMPDIR:-/tmp}/cmgr-shapes-$$.yaml
 run_case "width 60" \
-  "$CONFIGMGR" -script "$FX/write_yaml_width.js" "$FX/any_object_schema.json" "$FX/long_values.yaml" 60 "$OUT" "$FX/long_keys.yaml" "$FX/write_yaml_shapes.yaml" "$SHAPES_OUT"
+  "$CONFIGMGR" -script "$FX/write_yaml_width.js" "$FX/any_object_schema.json" "$FX/long_values.yaml" 60 "$OUT" "$FX/long_keys.yaml" "$FX/write_yaml_shapes.yaml" "$SHAPES_OUT" \
+  "$FX/example_zowe.yaml" "$FX/write_yaml_normal.yaml"
 assert_exit "script exits 0" 0
 assert_contains "all checks passed" "write_yaml_width: all checks passed" "$LAST_STDOUT"
 rm -f "$OUT" "$SHAPES_OUT"

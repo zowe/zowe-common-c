@@ -1208,14 +1208,13 @@ static void writeAsDoubleQuoted(const char *line, int start, int end, ByteOutput
     end--;
   }
   bosWrite(out,YAML_A_DQUOTE_BYTES,1);
-  for (int i = start; i < end; i++){
-    if (quote == YAML_A_SQUOTE && line[i] == YAML_A_SQUOTE){
-      i++; /* '' is one quote */
-    }
+  int i = start;
+  while (i < end){
     if (line[i] == YAML_A_BACKSLASH || line[i] == YAML_A_DQUOTE){
       bosWrite(out,YAML_A_BACKSLASH_BYTES,1);
     }
     bosWrite(out,line + i,1);
+    i += (quote == YAML_A_SQUOTE && line[i] == YAML_A_SQUOTE) ? 2 : 1; /* '' is one quote */
   }
   bosWrite(out,YAML_A_DQUOTE_BYTES,1);
 }

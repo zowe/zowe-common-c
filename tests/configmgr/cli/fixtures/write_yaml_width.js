@@ -5,7 +5,8 @@
 //   scriptArgs[3] = schema, [4] = long_values.yaml, [5] = width,
 //   scriptArgs[6] = scratch path for the folded output,
 //   scriptArgs[7] = long_keys.yaml,
-//   scriptArgs[8] = write_yaml_shapes.yaml, [9] = second scratch path
+//   scriptArgs[8] = write_yaml_shapes.yaml, [9] = second scratch path,
+//   scriptArgs[10..] = ordinary configurations, whose lines already fit
 import { ConfigManager } from "Configuration";
 import * as std from "std";
 import * as os from "os";
@@ -18,6 +19,7 @@ const outPath = scriptArgs[6];
 const longKeys = scriptArgs[7];
 const shapes = scriptArgs[8];
 const shapesOut = scriptArgs[9];
+const ordinary = scriptArgs.slice(10);
 
 let failures = 0;
 function check(label, ok) {
@@ -110,12 +112,28 @@ check("evaluated template values survive folding",
    comment cannot reach the folder. Pinned deliberately: #582 added a second,
    comment-preserving writer that takes no width, so if the write path ever
    moves to it, this is the assertion that notices. */
-check("comments are not emitted by this writer", text5.indexOf("parmlib record") < 0);
+check("comments are not emitted by this writer", !text5.includes("parmlib record"));
 
 /* libyaml re-emits every non-empty sequence in block style, so a flow array
    in the input cannot produce a long line on output either. */
 check("a flow array comes back in block style",
-      text5.indexOf("[") < 0 && text5.indexOf("- 11") >= 0);
+      !text5.includes("[") && text5.includes("- 11"));
+
+/* ---- ordinary configurations: when every line already fits, the output is
+   exactly what writeYAML writes ---- */
+for (const file of ordinary) {
+  const name = file.substring(file.lastIndexOf("/") + 1);
+  let [mgr7, rc7] = load("ordinary", file);
+  check(name + ": loads", rc7 === 0);
+  let [plainStatus7, plainText7] = mgr7.writeYAML("ordinary");
+  check(name + ": writeYAML fits in " + width, plainStatus7 === 0 && longestLine(plainText7) <= width);
+  let [status7, text7] = mgr7.writeYAMLWithWidth("ordinary", width);
+  check(name + ": writeYAMLWithWidth is identical to writeYAML", status7 === 0 && text7 === plainText7);
+  xplatform.storeFileUTF8(shapesOut, xplatform.AUTO_DETECT, text7);
+  let [mgr8, rc8] = load("ordinaryBack", shapesOut);
+  check(name + ": reads back identical", rc8 === 0 &&
+        JSON.stringify(mgr8.getConfigData("ordinaryBack")) === JSON.stringify(mgr7.getConfigData("ordinary")));
+}
 
 console.log(failures === 0 ? "write_yaml_width: all checks passed" : ("write_yaml_width: " + failures + " check(s) FAILED"));
 std.exit(failures === 0 ? 0 : 1);
