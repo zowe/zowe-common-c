@@ -1,6 +1,9 @@
 # Zowe Common C Changelog
 
 ## `3.6.0`
+- Bugfix: `configmgr` now rejects multiple `-p` options with an error instead of silently overwriting earlier values. [(#555)](https://github.com/zowe/zowe-common-c/issues/555) (#736)
+
+## `3.6.0`
 
 - Bugfix: `getV4HostByName()` and `getV4HostEntByName()` on z/OS (`c/bpxskt.c`, `c/mtlskt.c`) initialise the host entry pointer, which `BPX1GHN` leaves unset when a lookup fails, so the null checks no longer pass on stack garbage and `getV4HostEntByName()` no longer returns it. `getV4HostByName()` checks the service's return value before using the result, and walks the address list to its null terminator instead of using `hostent->length`, which is the width of one address, as a count; on an empty list that read past the end of it. The socket trace prints the pointer instead of dereferencing it, and adds the service's return value, return code and reason code. [(#548)](https://github.com/zowe/zowe-common-c/pull/548)
 - Bugfix: `freeEntryDataSet()` skips an entry slot a caller has already cleared instead of dereferencing it, and clears each slot as it frees it, so no entry can be reached twice. Previously a caller could not release one entry early and clear its slot, because the loop read a length through the NULL pointer: on z/OS that read succeeds in low storage and yields a garbage length, which the following `memset` then writes. [(#721)](https://github.com/zowe/zowe-common-c/issues/721)
