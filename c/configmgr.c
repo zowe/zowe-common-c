@@ -1829,6 +1829,10 @@ static int simpleMain(int argc, char **argv){
         return ZCFG_BAD_ARGS;
       }
       configPath = optionValue;
+    } else if (strcmp(argv[argx], "-p") == 0) {
+      fprintf(traceOut, "Option -p requires a non-empty path value.\n");
+      showHelp(traceOut);
+      return ZCFG_BAD_ARGS;
     } else if (getSwitch(argc, argv, &argx, "-c")) {
       jqCompact = true;
     } else if (getSwitch(argc, argv, &argx, "-r")) {
