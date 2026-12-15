@@ -1320,7 +1320,10 @@ static char *getStringOption(int argc, char **argv, int *argxPtr, char *key){
     char *option = argv[argx];
     if (!strcmp(option,key)){
       char *value = argv[argx+1];
-      if (strlen(value) == 0 || value[0] == '-') {
+      if (strlen(value) == 0) {
+        return NULL;
+      }
+      if (value[0] == '-') {
         return NULL;
       }
       *argxPtr = argx+2;
