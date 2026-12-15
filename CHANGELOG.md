@@ -1,6 +1,9 @@
 # Zowe Common C Changelog
 
 ## `3.6.0`
+- Bugfix: `configmgr` now rejects multiple `-p` options with an error instead of silently overwriting earlier values. [(#555)](https://github.com/zowe/zowe-common-c/issues/555) (#736)
+
+## `3.6.0`
 
 - Bugfix: `getV4HostByName()` and `getV4HostEntByName()` on z/OS (`c/bpxskt.c`, `c/mtlskt.c`) initialise the host entry pointer, which `BPX1GHN` leaves unset when a lookup fails, so the null checks no longer pass on stack garbage and `getV4HostEntByName()` no longer returns it. `getV4HostByName()` checks the service's return value before using the result, and walks the address list to its null terminator instead of using `hostent->length`, which is the width of one address, as a count; on an empty list that read past the end of it. The socket trace prints the pointer instead of dereferencing it, and adds the service's return value, return code and reason code. [(#548)](https://github.com/zowe/zowe-common-c/pull/548)
 - Bugfix: `patternChangeTagTest()` in `zosfile.c` stores `CCSID_BINARY` as 65535 for `type=BINARY`, as `parseEncodingValue()` already does, instead of -1, the value its error path uses. The tag it writes is unchanged. [(#665)](https://github.com/zowe/zowe-common-c/issues/665)
