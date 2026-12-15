@@ -108,72 +108,77 @@ CALL CSNBSYE( return_code,
 
 static int digestTrace = FALSE;
 
+typedef enum ICSFDigestPhase_tag {
+  ICSF_DIGEST_PHASE_FIRST,
+  ICSF_DIGEST_PHASE_MIDDLE,
+  ICSF_DIGEST_PHASE_LAST
+} ICSFDigestPhase;
+
+typedef struct ICSFDigestRules_tag {
+  int type;
+  int hashLength;
+  char *ruleArrays[3];
+} ICSFDigestRules;
+
+/* Each rule consists of two blank-padded, eight-byte keywords. */
+#define ICSF_DIGEST_RULES(type, length, algorithm) \
+  {type, length, {algorithm "FIRST   ", algorithm "MIDDLE  ", algorithm "LAST    "}}
+
+static const ICSFDigestRules digestRules[] = {
+  ICSF_DIGEST_RULES(ICSF_DIGEST_MD5,      16, "MD5     "),
+  ICSF_DIGEST_RULES(ICSF_DIGEST_SHA1,     20, "SHA-1   "),
+  ICSF_DIGEST_RULES(ICSF_DIGEST_SHA224,   28, "SHA-224 "),
+  ICSF_DIGEST_RULES(ICSF_DIGEST_SHA256,   32, "SHA-256 "),
+  ICSF_DIGEST_RULES(ICSF_DIGEST_SHA384,   48, "SHA-384 "),
+  ICSF_DIGEST_RULES(ICSF_DIGEST_SHA512,   64, "SHA-512 "),
+  ICSF_DIGEST_RULES(ICSF_DIGEST_SHA3_224, 28, "SHA3-224"),
+  ICSF_DIGEST_RULES(ICSF_DIGEST_SHA3_256, 32, "SHA3-256"),
+  ICSF_DIGEST_RULES(ICSF_DIGEST_SHA3_384, 48, "SHA3-384"),
+  ICSF_DIGEST_RULES(ICSF_DIGEST_SHA3_512, 64, "SHA3-512")
+};
+
+#undef ICSF_DIGEST_RULES
+
+static const ICSFDigestRules *icsfDigestRules(int type){
+  for (size_t i = 0; i < sizeof(digestRules) / sizeof(digestRules[0]); i++){
+    if (digestRules[i].type == type){
+      return &digestRules[i];
+    }
+  }
+  return NULL;
+}
+
+static int icsfContextLength(int type){
+  switch (type){
+  case ICSF_DIGEST_SHA3_224:
+  case ICSF_DIGEST_SHA3_256:
+  case ICSF_DIGEST_SHA3_384:
+  case ICSF_DIGEST_SHA3_512:
+    return ICSF_HASH_CONTEXT_LENGTH_SHA3;
+  default:
+    return ICSF_HASH_CONTEXT_LENGTH_DEFAULT;
+  }
+}
+
 int icsfDigestInit(ICSFDigest *digest, int type){
   memset((char*)digest,0,sizeof(ICSFDigest));
   digest->type = type;
-  switch (type){
-  case ICSF_DIGEST_MD5:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "MD5     FIRST   ";
-    digest->hashLength = 16;
-    break;
-  case ICSF_DIGEST_SHA1:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA-1   FIRST   ";
-    digest->hashLength = 20;
-    break;
-  case ICSF_DIGEST_SHA224:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA224  FIRST   ";
-    digest->hashLength = 28;
-    break;
-  case ICSF_DIGEST_SHA256:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA256  FIRST   ";
-    digest->hashLength = 32;
-    break;
-  case ICSF_DIGEST_SHA384:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA384  FIRST   ";
-    digest->hashLength = 48;
-    break;
-  case ICSF_DIGEST_SHA512:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA512  FIRST   ";
-    digest->hashLength = 64;
-    break;
-  case ICSF_DIGEST_SHA3_224:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-224FIRST   ";
-    digest->hashLength = 28;
-    break;
-  case ICSF_DIGEST_SHA3_256:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-256FIRST   ";
-    digest->hashLength = 32;
-    break;
-  case ICSF_DIGEST_SHA3_384:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-384FIRST   ";
-    digest->hashLength = 48;
-    break;
-  case ICSF_DIGEST_SHA3_512:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-512FIRST   ";
-    digest->hashLength = 64;
-    break;
-  default:
+  const ICSFDigestRules *rules = icsfDigestRules(digest->type);
+  if (rules == NULL){
     if (digestTrace){
       printf("unimplemented\n");
     }
     return 8;
   }
+  digest->ruleArrayCount = 2;
+  digest->ruleArray = rules->ruleArrays[ICSF_DIGEST_PHASE_FIRST];
+  digest->hashLength = rules->hashLength;
   int returnCode;
   int reasonCode;
   
   int exitDataLength = 0;
   char *exitData = NULL;
-  int contextLength = ICSF_HASH_CONTEXT_LENGTH;
+  int contextLength = icsfContextLength(digest->type);
   int zero = 0;
   char *null = NULL;
 
@@ -190,66 +195,28 @@ int icsfDigestInit(ICSFDigest *digest, int type){
 	  &digest->hashLength,digest->hash);
   if (digestTrace){
     printf("CSNBOWH (FIRST) retcode=%d reason=%d leftoverFill=%d\n",
-	   returnCode,reasonCode,digest->leftoverFill);
+	  returnCode,reasonCode,digest->leftoverFill);
   }
 
   return returnCode;  
 }
 
 int icsfDigestUpdate(ICSFDigest *digest, char *data, int len){
-  switch (digest->type){
-  case ICSF_DIGEST_MD5:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "MD5     MIDDLE  ";
-    break;
-  case ICSF_DIGEST_SHA1:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA-1   MIDDLE  ";
-    break;
-  case ICSF_DIGEST_SHA224:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA224  MIDDLE  ";
-    break;
-  case ICSF_DIGEST_SHA256:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA256  MIDDLE  ";
-    break;
-  case ICSF_DIGEST_SHA384:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA384  MIDDLE  ";
-    break;
-  case ICSF_DIGEST_SHA512:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA512  MIDDLE  ";
-    break;
-  case ICSF_DIGEST_SHA3_224:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-224MIDDLE  ";
-    break;
-  case ICSF_DIGEST_SHA3_256:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-256MIDDLE  ";
-    break;
-  case ICSF_DIGEST_SHA3_384:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-384MIDDLE  ";
-    break;
-  case ICSF_DIGEST_SHA3_512:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-512MIDDLE  ";
-    break;
-  default:
+  const ICSFDigestRules *rules = icsfDigestRules(digest->type);
+  if (rules == NULL){
     if (digestTrace){
       printf("unimplemented ICSF Digest type\n");
     }
     return 8;
   }
+  digest->ruleArrayCount = 2;
+  digest->ruleArray = rules->ruleArrays[ICSF_DIGEST_PHASE_MIDDLE];
   int returnCode;
   int reasonCode;
   char *null = NULL;
   int exitDataLength = 0;
   char *exitData = NULL;
-  int contextLength = ICSF_HASH_CONTEXT_LENGTH;
+  int contextLength = icsfContextLength(digest->type);
 
   int newFill = digest->leftoverFill + len;
   if (digestTrace){
@@ -311,59 +278,21 @@ int icsfDigestUpdate(ICSFDigest *digest, char *data, int len){
 }
 
 int icsfDigestFinish(ICSFDigest *digest, char *hash){
-  switch (digest->type){
-  case ICSF_DIGEST_MD5:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "MD5     LAST    ";
-    break;
-  case ICSF_DIGEST_SHA1:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA-1   LAST    ";
-    break;
-  case ICSF_DIGEST_SHA224:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA224  LAST    ";
-    break;
-  case ICSF_DIGEST_SHA256:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA256  LAST    ";
-    break;
-  case ICSF_DIGEST_SHA384:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA384  LAST    ";
-    break;
-  case ICSF_DIGEST_SHA512:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA512  LAST    ";
-    break;
-  case ICSF_DIGEST_SHA3_224:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-224LAST    ";
-    break;
-  case ICSF_DIGEST_SHA3_256:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-256LAST    ";
-    break;
-  case ICSF_DIGEST_SHA3_384:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-384LAST    ";
-    break;
-  case ICSF_DIGEST_SHA3_512:
-    digest->ruleArrayCount = 2;
-    digest->ruleArray = "SHA3-512LAST    ";
-    break;
-  default:
+  const ICSFDigestRules *rules = icsfDigestRules(digest->type);
+  if (rules == NULL){
     if (digestTrace){
       printf("unimplemented\n");
     }
     return 8;
   }
+  digest->ruleArrayCount = 2;
+  digest->ruleArray = rules->ruleArrays[ICSF_DIGEST_PHASE_LAST];
   int returnCode;
   int reasonCode;
 
   int exitDataLength = 0;
   char *exitData = NULL;
-  int contextLength = ICSF_HASH_CONTEXT_LENGTH;
+  int contextLength = icsfContextLength(digest->type);
   char *s = digest->leftovers;
   int len = digest->leftoverFill;
 
