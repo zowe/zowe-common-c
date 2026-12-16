@@ -752,7 +752,7 @@ ByteOutputStream *makeByteOutputStream(int chunkSize){
   return bos;
 }
 
-int bosWrite(ByteOutputStream *bos, char *data, int dataSize){
+int bosWrite(ByteOutputStream *bos, const char *data, int dataSize){
   if (bos->size+dataSize > bos->capacity){
     int extendSize = (bos->chunkSize > dataSize) ? bos->chunkSize : dataSize;
 #ifdef NDEBUG
@@ -1023,9 +1023,11 @@ static int writeJsonAsYaml1(yaml_emitter_t *emitter, Json *json){
       char asciiName[pLen+1];
       memcpy(asciiName,propertyName,pLen+1);
       convertFromNative(asciiName,pLen);
+      /* a quote inside a plain key would look like a delimiter to the line folder */
+      bool quoteInKey = (strchr(propertyName,'"') != NULL) || (strchr(propertyName,'\'') != NULL);
       yaml_scalar_event_initialize(&event, NULL, (yaml_char_t *)YAML_STR_TAG_ASCII,
                                    (yaml_char_t *)asciiName, pLen,
-                                   1, 0, YAML_PLAIN_SCALAR_STYLE);
+                                   1, 1, quoteInKey ? YAML_DOUBLE_QUOTED_SCALAR_STYLE : YAML_PLAIN_SCALAR_STYLE);
       if (!yaml_emitter_emit(emitter, &event)) return YAML_GENERAL_FAILURE+5;
 
       int subStatus = writeJsonAsYaml1(emitter,propertyValue);
@@ -1051,8 +1053,7 @@ static int writeJsonAsYaml1(yaml_emitter_t *emitter, Json *json){
     sprintf(scalarBuffer,"%d",jsonAsNumber(json));
     return emitScalar(emitter,scalarBuffer,YAML_INT_TAG_ASCII, YAML_PLAIN_SCALAR_STYLE);
   } else if (jsonIsString(json)){
-    sprintf(scalarBuffer,"%s",jsonAsString(json));
-    return emitScalar(emitter,scalarBuffer,YAML_STR_TAG_ASCII, YAML_DOUBLE_QUOTED_SCALAR_STYLE);
+    return emitScalar(emitter,jsonAsString(json),YAML_STR_TAG_ASCII, YAML_DOUBLE_QUOTED_SCALAR_STYLE);
   } else if (jsonIsBoolean(json)){
     return emitScalar(emitter,(jsonAsBoolean(json) ? "true" : "false"),YAML_BOOL_TAG_ASCII, YAML_PLAIN_SCALAR_STYLE);
   } else if (jsonIsNull(json)){
@@ -1109,21 +1110,337 @@ static int yamlHandlerCallback(void *context, unsigned char *buffer, size_t size
 }
                                
 
-int json2Yaml2Buffer(Json *json, char **buffer, int *bufferLen){
+/* libyaml emits in the document encoding, ASCII here, not the native code page */
+enum {
+  YAML_A_SPACE = 0x20,
+  YAML_A_NEWLINE = 0x0A,
+  YAML_A_DQUOTE = 0x22,
+  YAML_A_SQUOTE = 0x27,
+  YAML_A_DASH = 0x2D,
+  YAML_A_COLON = 0x3A,
+  YAML_A_QMARK = 0x3F,
+  YAML_A_BACKSLASH = 0x5C,
+  YAML_A_LOWER_X = 0x78,
+  YAML_A_LOWER_U = 0x75,
+  YAML_A_UPPER_U = 0x55
+};
+static const char YAML_A_SPACE_BYTES[1] = {YAML_A_SPACE};
+static const char YAML_A_NEWLINE_BYTES[1] = {YAML_A_NEWLINE};
+static const char YAML_A_ESCAPED_BREAK[2] = {YAML_A_BACKSLASH, YAML_A_NEWLINE};
+static const char YAML_A_ESCAPED_SPACE[2] = {YAML_A_BACKSLASH, YAML_A_SPACE};
+static const char YAML_A_DQUOTE_BYTES[1] = {YAML_A_DQUOTE};
+static const char YAML_A_BACKSLASH_BYTES[1] = {YAML_A_BACKSLASH};
+static const char YAML_A_COLON_BYTES[1] = {YAML_A_COLON};
+static const char YAML_A_EXPLICIT_KEY[2] = {YAML_A_QMARK, YAML_A_SPACE};
+
+/* Length of the escape sequence starting at text[i] inside a double-quoted scalar */
+static int yamlEscapeLength(const char *text, int textLen, int i){
+  if (i + 1 >= textLen){
+    return 1;
+  }
+  switch (text[i + 1]){
+  case YAML_A_LOWER_X: return 4;
+  case YAML_A_LOWER_U: return 6;
+  case YAML_A_UPPER_U: return 10;
+  default:  return 2;
+  }
+}
+
+static void writeSpaces(ByteOutputStream *out, int count){
+  for (int i = 0; i < count; i++){
+    bosWrite(out,YAML_A_SPACE_BYTES,1);
+  }
+}
+
+/* Column where the node on a line starts, past the indentation and any
+   "- ", "? " or ": " indicators. Sets *explicitKey when the last one is "? ". */
+static int nodeColumn(const char *line, int len, bool *explicitKey){
+  int i = 0;
+  while (i < len && line[i] == YAML_A_SPACE){
+    i++;
+  }
+  *explicitKey = false;
+  while (i + 1 < len && line[i + 1] == YAML_A_SPACE &&
+         (line[i] == YAML_A_DASH || line[i] == YAML_A_QMARK || line[i] == YAML_A_COLON)){
+    *explicitKey = (line[i] == YAML_A_QMARK);
+    i += 2;
+  }
+  return i;
+}
+
+/* End (exclusive) of the scalar starting at line[start] */
+static int scalarEnd(const char *line, int len, int start){
+  char quote = line[start];
+  if (quote == YAML_A_DQUOTE || quote == YAML_A_SQUOTE){
+    int i = start + 1;
+    while (i < len){
+      if (quote == YAML_A_DQUOTE && line[i] == YAML_A_BACKSLASH){
+        i += yamlEscapeLength(line,len,i);
+      } else if (line[i] == quote){
+        if (quote == YAML_A_SQUOTE && i + 1 < len && line[i + 1] == YAML_A_SQUOTE){
+          i += 2;
+        } else {
+          return i + 1;
+        }
+      } else {
+        i++;
+      }
+    }
+    return len;
+  }
+  for (int i = start; i < len; i++){
+    if (line[i] == YAML_A_COLON && (i + 1 == len || line[i + 1] == YAML_A_SPACE)){
+      return i;
+    }
+  }
+  return len;
+}
+
+/* Write a plain, single- or double-quoted scalar as a double-quoted one */
+static void writeAsDoubleQuoted(const char *line, int start, int end, ByteOutputStream *out){
+  char quote = line[start];
+  if (quote == YAML_A_DQUOTE){
+    bosWrite(out,line + start,end - start);
+    return;
+  }
+  if (quote == YAML_A_SQUOTE){
+    start++;
+    end--;
+  }
+  bosWrite(out,YAML_A_DQUOTE_BYTES,1);
+  int i = start;
+  while (i < end){
+    if (line[i] == YAML_A_BACKSLASH || line[i] == YAML_A_DQUOTE){
+      bosWrite(out,YAML_A_BACKSLASH_BYTES,1);
+    }
+    bosWrite(out,line + i,1);
+    i += (quote == YAML_A_SQUOTE && line[i] == YAML_A_SQUOTE) ? 2 : 1; /* '' is one quote */
+  }
+  bosWrite(out,YAML_A_DQUOTE_BYTES,1);
+}
+
+/* Index of the opening quote of the last double-quoted scalar on the line,
+   the value; -1 when there is none. Earlier quoted regions are keys. */
+static int lastDoubleQuotedOpen(const char *line, int len){
+  bool inDouble = false;
+  bool inSingle = false;
+  int lastOpen = -1;
+  int i = 0;
+  while (i < len){
+    if (inDouble && line[i] == YAML_A_BACKSLASH){
+      i += yamlEscapeLength(line,len,i);
+      continue;
+    }
+    if (!inDouble && !inSingle && line[i] == YAML_A_DQUOTE){
+      inDouble = true;
+      lastOpen = i;
+    } else if (inDouble && line[i] == YAML_A_DQUOTE){
+      inDouble = false;
+    } else if (!inDouble && line[i] == YAML_A_SQUOTE){
+      inSingle = !inSingle;
+    }
+    i++;
+  }
+  return lastOpen;
+}
+
+/* Fold the last double-quoted scalar on a line longer than maxWidth with
+   escaped line breaks ("\" at end of line), which split it anywhere without
+   changing its value. Breaks land after a space when one is available in the
+   second half of the line; a continuation that would start with a space
+   escapes it, because the reader drops leading white space there. */
+static int foldOneLine(const char *line, int len, int maxWidth, ByteOutputStream *out){
+  bool explicitKey;
+  int node = nodeColumn(line,len,&explicitKey);
+  int continuation = node + 2;
+  if (continuation + 4 > maxWidth){
+    return YAML_LINE_TOO_LONG;
+  }
+  int valueOpen = lastDoubleQuotedOpen(line,len);
+  if (valueOpen < 0){
+    return YAML_LINE_TOO_LONG;
+  }
+  if (!explicitKey && node < len){
+    int keyEnd = scalarEnd(line,len,node);
+    if (keyEnd < len && line[keyEnd] == YAML_A_COLON && valueOpen < keyEnd){
+      return YAML_LINE_TOO_LONG; /* the quoted scalar is an implicit key */
+    }
+  }
+  bool inDouble = false;
+  bool inSingle = false;
+  int start = 0;
+  int prefix = 0;
+  for (;;){
+    writeSpaces(out,prefix);
+    int column = prefix;
+    if (prefix > 0 && line[start] == YAML_A_SPACE){
+      bosWrite(out,YAML_A_ESCAPED_SPACE,2);
+      column += 2;
+      start++;
+    }
+    int rest = len - start;
+    if (column + rest <= maxWidth){
+      bosWrite(out,line + start,rest);
+      return YAML_SUCCESS;
+    }
+    int budget = maxWidth - 1 - column; /* content before the trailing backslash */
+    int i = start;
+    int hardCut = start;
+    int spaceCut = -1;
+    bool cutInDouble = false;
+    while (i < len){
+      int unit = 1;
+      bool isEscape = false;
+      if (inDouble && line[i] == YAML_A_BACKSLASH){
+        unit = yamlEscapeLength(line,len,i);
+        if (i + unit > len){
+          unit = len - i;
+        }
+        isEscape = true;
+      }
+      if (i + unit - start > budget){
+        break;
+      }
+      if (!inDouble && !inSingle && line[i] == YAML_A_DQUOTE){
+        inDouble = true;
+      } else if (inDouble && !isEscape && line[i] == YAML_A_DQUOTE){
+        inDouble = false;
+      } else if (!inDouble && line[i] == YAML_A_SQUOTE){
+        inSingle = !inSingle;
+      }
+      i += unit;
+      hardCut = i;
+      cutInDouble = inDouble && (i > valueOpen); /* inside the value, never inside a key */
+      if (cutInDouble && !isEscape && line[i - 1] == YAML_A_SPACE){
+        spaceCut = i;
+      }
+    }
+    if (!cutInDouble || hardCut == start){
+      return YAML_LINE_TOO_LONG;
+    }
+    int cut = (spaceCut > start && spaceCut - start >= budget / 2) ? spaceCut : hardCut;
+    bosWrite(out,line + start,cut - start);
+    bosWrite(out,YAML_A_ESCAPED_BREAK,2);
+    start = cut;
+    prefix = continuation;
+    inDouble = true;
+    inSingle = false;
+  }
+}
+
+static int writeOrFold(const char *line, int len, int maxWidth, ByteOutputStream *out){
+  if (len <= maxWidth){
+    bosWrite(out,line,len);
+    return YAML_SUCCESS;
+  }
+  return foldOneLine(line,len,maxWidth,out);
+}
+
+/* A key does not fit when the line cannot be folded in its value. An
+   implicit key must stay on one line, an explicit one ("? key" / ": value")
+   need not, so move the key to its own line, double-quoted, and fold it. */
+static int foldLine(const char *line, int len, int maxWidth, ByteOutputStream *out){
+  ByteOutputStream *attempt = makeByteOutputStream(2 * len + 64);
+  int status = foldOneLine(line,len,maxWidth,attempt);
+  if (status == YAML_SUCCESS){
+    bosWrite(out,attempt->data,attempt->size);
+    bosFree(attempt,true);
+    return YAML_SUCCESS;
+  }
+  bosFree(attempt,true);
+
+  bool explicitKey;
+  int keyStart = nodeColumn(line,len,&explicitKey);
+  if (keyStart >= len || (explicitKey && line[keyStart] == YAML_A_DQUOTE)){
+    return YAML_LINE_TOO_LONG; /* nothing left to move or re-quote */
+  }
+  int keyEnd = scalarEnd(line,len,keyStart);
+  if (!explicitKey && (keyEnd >= len || line[keyEnd] != YAML_A_COLON)){
+    return YAML_LINE_TOO_LONG; /* a value, not a key */
+  }
+
+  ByteOutputStream *keyLine = makeByteOutputStream(2 * len + 64);
+  bosWrite(keyLine,line,keyStart);
+  if (!explicitKey){
+    bosWrite(keyLine,YAML_A_EXPLICIT_KEY,2);
+  }
+  writeAsDoubleQuoted(line,keyStart,keyEnd,keyLine);
+  status = writeOrFold(keyLine->data,keyLine->size,maxWidth,out);
+  bosFree(keyLine,true);
+  if (status || explicitKey){
+    return status;
+  }
+
+  ByteOutputStream *valueLine = makeByteOutputStream(len + 64);
+  writeSpaces(valueLine,keyStart); /* ":" under the "?" */
+  bosWrite(valueLine,YAML_A_COLON_BYTES,1);
+  bosWrite(valueLine,line + keyEnd + 1,len - keyEnd - 1); /* " value", or nothing */
+  bosWrite(out,YAML_A_NEWLINE_BYTES,1);
+  status = writeOrFold(valueLine->data,valueLine->size,maxWidth,out);
+  bosFree(valueLine,true);
+  return status;
+}
+
+static int foldLongLines(const char *text, int textLen, int maxWidth, ByteOutputStream *out){
+  if (maxWidth < 10){
+    return YAML_LINE_TOO_LONG;
+  }
+  int lineStart = 0;
+  while (lineStart < textLen){
+    int lineEnd = lineStart;
+    while (lineEnd < textLen && text[lineEnd] != YAML_A_NEWLINE){
+      lineEnd++;
+    }
+    int len = lineEnd - lineStart;
+    if (len <= maxWidth){
+      bosWrite(out,text + lineStart,len);
+    } else {
+      int status = foldLine(text + lineStart,len,maxWidth,out);
+      if (status){
+        return status;
+      }
+    }
+    if (lineEnd < textLen){
+      bosWrite(out,YAML_A_NEWLINE_BYTES,1);
+    }
+    lineStart = lineEnd + 1;
+  }
+  return YAML_SUCCESS;
+}
+
+int json2Yaml2BufferWithWidth(Json *json, char **buffer, int *bufferLen, int maxWidth){
   ByteOutputStream *baos = makeByteOutputStream(0x1000);
   yaml_emitter_t emitter;
   yaml_emitter_initialize(&emitter);
   yaml_emitter_set_output(&emitter,yamlHandlerCallback,baos);
+  if (maxWidth > 0){
+    /* libyaml would fold at spaces on its own; one folder keeps the output readable */
+    yaml_emitter_set_width(&emitter,-1);
+  }
 
   int emitStatus = emitYaml(&emitter,json);
   if (emitStatus){
     bosFree(baos,true);
-  } else {
-    *buffer = bosNullTerminateAndUse(baos);
-    *bufferLen = baos->size;
-    bosFree(baos,false);
+    return emitStatus;
   }
-  return emitStatus;
+  if (maxWidth > 0){
+    ByteOutputStream *folded = makeByteOutputStream(baos->size + 0x400);
+    int foldStatus = foldLongLines(baos->data,baos->size,maxWidth,folded);
+    bosFree(baos,true);
+    if (foldStatus){
+      bosFree(folded,true);
+      return foldStatus;
+    }
+    baos = folded;
+  }
+  *buffer = bosNullTerminateAndUse(baos);
+  *bufferLen = baos->size;
+  bosFree(baos,false);
+  return YAML_SUCCESS;
+}
+
+int json2Yaml2Buffer(Json *json, char **buffer, int *bufferLen){
+  return json2Yaml2BufferWithWidth(json,buffer,bufferLen,0);
 }
 
 int json2Yaml2File(Json *json, FILE *out){
